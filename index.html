@@ -1,0 +1,26 @@
+
+<!DOCTYPE html><html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jarvis</title>
+<style>body{font-family:sans-serif;background:#111;color:#eee;padding:16px}button{font-size:20px;padding:16px;width:100%;border-radius:12px;border:0}#log{white-space:pre-wrap;margin-top:12px}</style>
+</head><body>
+<h2>Jarvis</h2><button id="go">Inizia</button><div id="log"></div>
+<script>
+const evento=new URLSearchParams(location.search).get('evento');
+let key=localStorage.getItem('k');
+if(!key){key=prompt('Incolla la chiave API Gemini');localStorage.setItem('k',key);}
+const hist=[];
+const log=t=>document.getElementById('log').textContent+=t+'\n\n';
+function parla(t){return new Promise(r=>{const u=new SpeechSynthesisUtterance(t);u.lang='it-IT';u.onend=r;speechSynthesis.speak(u);});}
+function ascolta(){return new Promise((res,rej)=>{const R=window.SpeechRecognition||window.webkitSpeechRecognition;const s=new R();s.lang='it-IT';s.onresult=e=>res(e.results[0][0].transcript);s.onerror=()=>res('');s.onend=()=>res('');s.start();});}
+async function ai(testo){
+hist.push({role:'user',parts:[{text:testo}]});
+const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({systemInstruction:{parts:[{text:'Sei Jarvis, assistente personale. Parli italiano, risposte brevi (max 2 frasi) perché saranno lette ad alta voce.'}]},contents:hist})});
+const d=await r.json();
+const t=d.candidates?.[0]?.content?.parts?.[0]?.text||'Errore, controlla la chiave.';
+hist.push({role:'model',parts:[{text:t}]});return t;}
+async function ciclo(t){
+while(t){const a=await ai(t);log('Jarvis: '+a);await parla(a);t=await ascolta();if(t)log('Tu: '+t);}
+}
+document.getElementById('go').onclick=()=>ciclo(evento?'Ricordami questo impegno e chiedimi se serve altro: '+evento:'Ciao!');
+</script></body></html>
