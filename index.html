@@ -2,28 +2,89 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="manifest" href="manifest.json"><meta name="theme-color" content="#111111">
 <title>Jarvis</title>
-<style>body{font-family:sans-serif;background:#111;color:#eee;padding:16px}button{font-size:20px;padding:16px;width:100%;border-radius:12px;border:0;margin-bottom:8px}small{color:#888}#log{white-space:pre-wrap;margin-top:12px}</style>
-</head><body>
-<h2>Jarvis</h2><button id="go">Inizia</button><button id="k">Cambia chiave</button><div id="log"></div>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:sans-serif;background:#111;color:#eee;display:flex;flex-direction:column;height:100dvh}
+button{font-size:16px;padding:12px;border-radius:12px;border:0;background:#2b2b2b;color:#eee}
+#top,#bar{display:flex;gap:6px;padding:8px}
+#log{flex:1;overflow-y:auto;padding:8px}
+.m{padding:10px 12px;border-radius:14px;margin:6px 0;max-width:88%;white-space:pre-wrap}
+.u{background:#1f5fbf;margin-left:auto}.j{background:#2b2b2b}.s{background:#3a3320;font-size:13px}
+.a{display:inline-block;margin:6px 0;padding:12px 16px;background:#4da3ff;color:#000;border-radius:12px;text-decoration:none;font-weight:bold}
+#t{flex:1;min-width:0;font-size:16px;padding:12px;border-radius:12px;border:0;background:#222;color:#eee}
+#set{display:none;padding:8px}
+#set input{width:100%;margin:4px 0;padding:10px;font-size:14px;border-radius:8px;border:0;background:#222;color:#eee}
+</style></head><body>
+<div id="top"><button id="gear">⚙</button><button id="vol">🔊</button><button id="call" style="flex:1">📞 Chiamata</button></div>
+<div id="set">
+<input id="k" placeholder="Chiave Gemini (AIza...)">
+<input id="s" placeholder="URL Apps Script (calendario)">
+<input id="p" placeholder="Parola segreto del calendario">
+<input id="m" placeholder="URL MacroDroid (opzionale)">
+<button id="save" style="width:100%">Salva</button>
+</div>
+<div id="log"></div>
+<div id="bar"><input id="t" placeholder="Scrivi a Jarvis..."><button id="mic">🎤</button><button id="send">➤</button></div>
 <script>
-const evento=new URLSearchParams(location.search).get('evento');
-function chiave(){const k=(prompt('Incolla la chiave API Gemini')||'').trim();localStorage.setItem('k',k);return k;}
-let key=localStorage.getItem('k')||chiave();
-document.getElementById('k').onclick=()=>{key=chiave();};
-const hist=[];
-const log=t=>document.getElementById('log').textContent+=t+'\n\n';
-function voce(){const v=speechSynthesis.getVoices().filter(x=>x.lang.toLowerCase().startsWith('it'));return v.find(x=>/google|natural|neural|network/i.test(x.name))||v[0];}
-function parla(t){return new Promise(r=>{const u=new SpeechSynthesisUtterance(t);u.lang='it-IT';const v=voce();if(v)u.voice=v;u.onend=r;u.onerror=r;speechSynthesis.speak(u);});}
-function ascolta(){return new Promise(res=>{const R=window.SpeechRecognition||window.webkitSpeechRecognition;const s=new R();s.lang='it-IT';s.onresult=e=>res(e.results[0][0].transcript);s.onerror=()=>res('');s.onend=()=>res('');s.start();});}
+const $=id=>document.getElementById(id);
+const MODEL='gemini-flash-lite-latest';
+let C=JSON.parse(localStorage.getItem('cfg')||'{}');
+let voceOn=true,call=false,hist=[];
+['k','s','p','m'].forEach(i=>$(i).value=C[i]||'');
+$('gear').onclick=()=>{$('set').style.display=$('set').style.display=='block'?'none':'block'};
+$('save').onclick=()=>{['k','s','p','m'].forEach(i=>C[i]=$(i).value.trim());localStorage.setItem('cfg',JSON.stringify(C));$('set').style.display='none';add('Impostazioni salvate.','s')};
+$('vol').onclick=()=>{voceOn=!voceOn;$('vol').textContent=voceOn?'🔊':'🔇';speechSynthesis.cancel()};
+function add(t,c){const d=document.createElement('div');d.className='m '+c;d.textContent=t;$('log').appendChild(d);$('log').scrollTop=1e9;return d}
+function btn(l,u){const a=document.createElement('a');a.className='a';a.textContent=l;a.href=u;if(u.startsWith('http'))a.target='_blank';$('log').appendChild(a);$('log').appendChild(document.createElement('br'));$('log').scrollTop=1e9}
+function voce(){const v=speechSynthesis.getVoices().filter(x=>x.lang.toLowerCase().startsWith('it'));return v.find(x=>/google|natural|neural|network/i.test(x.name))||v[0]}
+function parla(t){if(!voceOn&&!call)return Promise.resolve();return new Promise(r=>{const u=new SpeechSynthesisUtterance(t);u.lang='it-IT';const v=voce();if(v)u.voice=v;u.onend=r;u.onerror=r;speechSynthesis.speak(u)})}
+function ascolta(){return new Promise(res=>{const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R)return res('');const s=new R();s.lang='it-IT';s.onresult=e=>res(e.results[0][0].transcript);s.onerror=()=>res('');s.onend=()=>res('');s.start()})}
+const tools=[{functionDeclarations:[
+{name:'leggi_calendario',description:'Legge gli eventi del calendario dei prossimi giorni',parameters:{type:'OBJECT',properties:{giorni:{type:'NUMBER',description:'quanti giorni avanti, default 2'}}}},
+{name:'crea_evento',description:'Crea un evento nel calendario',parameters:{type:'OBJECT',properties:{titolo:{type:'STRING'},inizio:{type:'STRING',description:'YYYY-MM-DDTHH:MM ora locale'},fine:{type:'STRING',description:'YYYY-MM-DDTHH:MM ora locale'}},required:['titolo','inizio','fine']}},
+{name:'elimina_evento',description:'Elimina un evento tramite id (prima leggi il calendario per ottenerlo)',parameters:{type:'OBJECT',properties:{id:{type:'STRING'}},required:['id']}},
+{name:'mostra_pulsante',description:'Mostra un pulsante che l utente tocca per aprire un link. Esempi: tel:NUMERO per chiamare, sms:NUMERO?body=TESTO per un SMS, https://wa.me/NUMERO?text=TESTO per WhatsApp (numero con prefisso, senza +), https://www.google.com/maps/search/?api=1&query=LUOGO per le mappe, https://www.youtube.com/results?search_query=TESTO, mailto:INDIRIZZO, o qualsiasi link https',parameters:{type:'OBJECT',properties:{etichetta:{type:'STRING'},url:{type:'STRING'}},required:['etichetta','url']}},
+{name:'azione_telefono',description:'Esegue un azione di sistema sul telefono tramite MacroDroid, per esempio torcia, wifi, non_disturbare, volume, luminosita, sveglia, timer',parameters:{type:'OBJECT',properties:{nome:{type:'STRING'},valore:{type:'STRING'}},required:['nome']}}
+]}];
+async function cal(p){if(!C.s)return{errore:'Calendario non configurato nelle impostazioni'};const u=C.s+(C.s.includes('?')?'&':'?')+new URLSearchParams({t:C.p||'',...p});const r=await fetch(u);return await r.json()}
+async function esegui(n,a){try{
+if(n==='leggi_calendario'){const r=await cal({a:'leggi',giorni:a.giorni||2});return Array.isArray(r)?{eventi:r}:r}
+if(n==='crea_evento')return await cal({a:'crea',titolo:a.titolo,inizio:a.inizio,fine:a.fine});
+if(n==='elimina_evento')return await cal({a:'elimina',id:a.id});
+if(n==='mostra_pulsante'){btn(a.etichetta,a.url);return{ok:true,nota:'pulsante mostrato, l utente deve toccarlo'}}
+if(n==='azione_telefono'){if(!C.m)return{errore:'MacroDroid non configurato'};await fetch(C.m+(C.m.includes('?')?'&':'?')+new URLSearchParams({nome:a.nome,valore:a.valore||''}),{mode:'no-cors'});return{ok:true,nota:'comando inviato, non posso verificare il risultato'}}
+return{errore:'strumento sconosciuto'}}catch(e){return{errore:String(e)}}}
 async function ai(testo){
 hist.push({role:'user',parts:[{text:testo}]});
-const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({systemInstruction:{parts:[{text:'Sei Jarvis, assistente personale. Parli italiano, risposte brevi (max 2 frasi) perché saranno lette ad alta voce.'}]},contents:hist})});
-const d=await r.json();
-const t=d.candidates?.[0]?.content?.parts?.[0]?.text;
-if(!t){hist.pop();return 'Errore: '+(d.error?.message||JSON.stringify(d));}
-hist.push({role:'model',parts:[{text:t}]});return t;}
-async function ciclo(t){
-while(t){const a=await ai(t);log('Jarvis: '+a);if(a.startsWith('Errore'))return;await parla(a);t=await ascolta();if(t)log('Tu: '+t);}
-}
-document.getElementById('go').onclick=()=>ciclo(evento?'Ricordami questo impegno e chiedimi se serve altro: '+evento:'Ciao!');
+for(let i=0;i<5;i++){
+const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+MODEL+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':C.k||''},body:JSON.stringify({systemInstruction:{parts:[{text:'Sei Jarvis, assistente personale dell utente su Android. Parli italiano, risposte brevi (max 2-3 frasi) perché possono essere lette ad alta voce. Data e ora attuali: '+new Date().toString()+'. Usa gli strumenti quando servono. Non dire di aver eseguito un azione se lo strumento ha restituito un errore.'}]},tools,contents:hist})});
+const d=await r.json();const c=d.candidates?.[0]?.content;
+if(!c){hist.pop();return 'Errore: '+(d.error?.message||JSON.stringify(d))}
+hist.push(c);
+const fc=(c.parts||[]).filter(p=>p.functionCall);
+if(!fc.length)return (c.parts||[]).map(p=>p.text||'').join('')||'(nessuna risposta)';
+const resp=[];
+for(const p of fc){add('⚙ '+p.functionCall.name,'s');const out=await esegui(p.functionCall.name,p.functionCall.args||{});resp.push({functionResponse:{name:p.functionCall.name,response:out}})}
+hist.push({role:'user',parts:resp})}
+return 'Troppi passaggi, riprova.'}
+async function invia(t){
+if(!t)return'';
+if(!C.k){$('set').style.display='block';add('Inserisci prima la chiave Gemini nelle impostazioni.','s');return'Errore'}
+add(t,'u');const w=add('…','j');
+const a=await ai(t);w.textContent=a;
+if(!a.startsWith('Errore'))await parla(a);
+return a}
+async function chiamata(primo){
+if(call){call=false;speechSynthesis.cancel();return}
+call=true;$('call').textContent='⏹ Termina';
+let t=primo||await ascolta();
+while(call&&t){const a=await invia(t);if(a.startsWith('Errore'))break;t=await ascolta()}
+call=false;$('call').textContent='📞 Chiamata'}
+$('call').onclick=()=>chiamata();
+$('send').onclick=()=>{const t=$('t').value.trim();$('t').value='';invia(t)};
+$('t').onkeydown=e=>{if(e.key==='Enter')$('send').click()};
+$('mic').onclick=async()=>{const t=await ascolta();if(t)invia(t)};
+const ev=new URLSearchParams(location.search).get('evento');
+if(ev){add('Promemoria: '+ev,'s');const b=document.createElement('button');b.textContent='📞 Rispondi';b.style.cssText='width:100%;background:#2e9b4f;font-size:20px';b.onclick=()=>{b.remove();chiamata('Ricordami questo impegno spiegandomi la situazione e chiedimi se mi serve altro: '+ev)};$('log').appendChild(b)}
+else add('Ciao! Scrivimi o tocca 📞 per parlare. Nelle impostazioni (⚙) metti la chiave.','j');
 </script></body></html>
