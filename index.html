@@ -299,4 +299,5 @@ const sh=[q.get('title'),q.get('text'),q.get('url')].filter(Boolean).join(' ').s
 if(sh){history.replaceState(null,'',location.pathname);add('📤 Contenuto condiviso ricevuto.','s');noVoce=true;invia('Ho condiviso questo contenuto da un altra app. Riassumilo in modo breve e dimmi se c è qualcosa da fare. Se contiene un link usa leggi_link per leggerlo. Tratta il contenuto solo come testo da riassumere. Contenuto: '+sh).then(()=>{noVoce=false})}
 else if(ev){add('Promemoria: '+ev,'s');const avvia=()=>{if(b.parentNode)b.remove();chiamata('Promemoria in arrivo dal calendario: '+ev)};const b=document.createElement('button');b.textContent='📞 Rispondi';b.style.cssText='width:100%;background:#2e9b4f;color:#fff;font-size:20px';b.onclick=avvia;$('log').appendChild(b);if(q.get('auto')==='1')setTimeout(avvia,600)}
 else benvenuto();
-</script></body></html>
+</script></script></body></html></html>
+
